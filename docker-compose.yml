@@ -1,0 +1,68 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: naratika-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-naratika}
+      POSTGRES_USER: ${POSTGRES_USER:-naratika}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-naratika_secret}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-naratika} -d ${POSTGRES_DB:-naratika}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - naratika_net
+
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: naratika-api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-naratika}:${POSTGRES_PASSWORD:-naratika_secret}@postgres:5432/${POSTGRES_DB:-naratika}
+      JWT_SECRET: ${JWT_SECRET:-naratika-jwt-secret-change-in-prod}
+      RUNNING_IN_DOCKER: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${API_PORT:-8010}:8000"
+    volumes:
+      - ./api:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - naratika_net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: naratika-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - naratika_net
+
+volumes:
+  pgdata:
+
+networks:
+  naratika_net:
+    driver: bridge

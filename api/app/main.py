@@ -1,0 +1,34 @@
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.db.database import init_db_and_seed
+from app.routers import survey
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db_and_seed()
+    yield
+
+
+app = FastAPI(
+    title="NARATIKA API",
+    version="2.0.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(survey.router)
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "naratika-api"}
