@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.db.database import init_db_and_seed
-from app.routers import survey
+from app.routers import admin_forms, admin_hygiene, auth, survey
 
 
 @asynccontextmanager
@@ -26,7 +26,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router)
 app.include_router(survey.router)
+app.include_router(admin_forms.router)
+app.include_router(admin_hygiene.router)
 
 
 @app.get("/health")
