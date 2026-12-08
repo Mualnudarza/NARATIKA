@@ -87,6 +87,7 @@ export function FormsManagerPage() {
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const loadRegions = async (preferId?: string) => {
     const res = await authFetch('/api/v1/admin/regions');
@@ -111,6 +112,7 @@ export function FormsManagerPage() {
     setSelectedId(reg.id);
     setDraft(structuredClone(reg));
     setFeedback(null);
+    setConfirmDelete(false);
   };
 
   const handleCreateRegion = async (e: FormEvent) => {
@@ -174,6 +176,28 @@ export function FormsManagerPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleDeleteRegion = async () => {
+    if (!draft) return;
+    setFeedback(null);
+    const res = await authFetch(`/api/v1/admin/regions/${draft.id}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      setFeedback({
+        type: 'error',
+        msg: err.detail ?? 'Gagal menghapus kampanye form daerah.',
+      });
+      setConfirmDelete(false);
+      return;
+    }
+    setConfirmDelete(false);
+    setSelectedId('');
+    setDraft(null);
+    await loadRegions();
+    setFeedback({ type: 'success', msg: `Kampanye form "${draft.name}" berhasil dihapus.` });
   };
 
   const handleCopyLink = (slug: string) => {
@@ -479,6 +503,64 @@ export function FormsManagerPage() {
                         setDraft(next);
                       }}
                     />
+
+                    <div
+                      style={{
+                        marginTop: 12,
+                        padding: 18,
+                        borderRadius: 12,
+                        border: '1px solid #fecdd3',
+                        backgroundColor: '#fff1f2',
+                      }}
+                    >
+                      <Stack gap={3}>
+                        <Text weight="bold" size="sm" style={{ color: '#be123c' }}>
+                          Danger Zone
+                        </Text>
+                        <Text size="sm" style={{ color: '#881337' }}>
+                          Menghapus kampanye form survei ini akan menghapus konfigurasi form wilayah secara permanen. Kampanye yang sudah memiliki data responden tidak dapat dihapus.
+                        </Text>
+                        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                          {!confirmDelete ? (
+                            <button
+                              type="button"
+                              className="sp-btn-danger-icon"
+                              style={{ padding: '8px 14px', fontSize: 13, fontWeight: 600, gap: 6 }}
+                              onClick={() => setConfirmDelete(true)}
+                            >
+                              <Trash2 size={14} />
+                              <span>Hapus Form Survei Ini</span>
+                            </button>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={handleDeleteRegion}
+                                style={{
+                                  padding: '8px 14px',
+                                  borderRadius: 10,
+                                  border: 'none',
+                                  backgroundColor: '#be123c',
+                                  color: '#ffffff',
+                                  fontSize: 13,
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Ya, Hapus Permanen
+                              </button>
+                              <button
+                                type="button"
+                                className="sp-btn-secondary"
+                                onClick={() => setConfirmDelete(false)}
+                              >
+                                Batal
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </Stack>
+                    </div>
                   </Stack>
                 )}
 
