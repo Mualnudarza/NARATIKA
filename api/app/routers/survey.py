@@ -79,7 +79,7 @@ def get_survey_campaign(campaign_slug: str, db: Session = Depends(get_db)):
             """
             SELECT id, code, name, campaign_slug, badge_label, welcome_title, form_config, province
             FROM regions
-            WHERE campaign_slug = :slug AND is_survey_active = TRUE
+            WHERE campaign_slug = :slug AND is_survey_active = TRUE AND deleted_at IS NULL
             """
         ),
         {"slug": campaign_slug},
@@ -112,7 +112,7 @@ def submit_survey(
 ):
     region = db.execute(
         text(
-            "SELECT id, code, name FROM regions WHERE campaign_slug = :slug AND is_survey_active = TRUE"
+            "SELECT id, code, name FROM regions WHERE campaign_slug = :slug AND is_survey_active = TRUE AND deleted_at IS NULL"
         ),
         {"slug": campaign_slug},
     ).mappings().first()

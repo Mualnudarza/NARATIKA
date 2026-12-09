@@ -7,8 +7,10 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.db.database import get_db
 from app.services.auth import require_roles
+from app.services.demo_seeder import clean_survey_data, seed_demo_respondents
 
 router = APIRouter(prefix="/api/v1/admin/hygiene", tags=["admin-hygiene"])
 
@@ -24,18 +26,20 @@ def hygiene_summary(db: Session = Depends(get_db)):
         text(
             """
             SELECT r.id, r.code, r.name, r.campaign_slug, r.target_min_valid, r.target_max_valid,
+                   r.is_survey_active,
                    COUNT(resp.id) AS total_count,
                    COUNT(resp.id) FILTER (WHERE resp.is_valid_hygiene = TRUE) AS valid_count,
                    COUNT(resp.id) FILTER (WHERE resp.is_valid_hygiene = FALSE) AS flagged_count
             FROM regions r
             LEFT JOIN respondents resp ON resp.region_id = r.id
+            WHERE r.deleted_at IS NULL
             GROUP BY r.id
             ORDER BY r.code
             """
         )
     ).mappings().all()
 
-    return [
+    regions_data = [
         {
             "region_id": str(row["id"]),
             "code": row["code"],
@@ -43,12 +47,46 @@ def hygiene_summary(db: Session = Depends(get_db)):
             "campaign_slug": row["campaign_slug"],
             "target_min_valid": row["target_min_valid"],
             "target_max_valid": row["target_max_valid"],
+            "is_survey_active": row["is_survey_active"],
             "total_count": row["total_count"],
             "valid_count": row["valid_count"],
             "flagged_count": row["flagged_count"],
+            "translated_count": 0,
         }
         for row in rows
     ]
+
+    return {
+        "demo_seeder_enabled": settings.enable_demo_seeder,
+        "kpi": {
+            "total_forms": len(regions_data),
+            "total_respondents": sum(r["total_count"] for r in regions_data),
+            "valid_respondents": sum(r["valid_count"] for r in regions_data),
+            "invalid_respondents": sum(r["flagged_count"] for r in regions_data),
+            "translated_respondents": sum(r["translated_count"] for r in regions_data),
+        },
+        "regions": regions_data,
+    }
+
+
+@router.post("/seed-demo", dependencies=[Depends(require_roles("researcher_admin"))])
+def run_demo_seeder(db: Session = Depends(get_db)):
+    if not settings.enable_demo_seeder:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Seeder simulasi dinonaktifkan di lingkungan production.",
+        )
+    return seed_demo_respondents(db)
+
+
+@router.post("/clean-demo", dependencies=[Depends(require_roles("researcher_admin"))])
+def run_clean_survey_data(db: Session = Depends(get_db)):
+    if not settings.enable_demo_seeder:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Pembersihan data kuesioner dinonaktifkan di lingkungan production.",
+        )
+    return clean_survey_data(db)
 
 
 @router.get("/respondents", dependencies=[Depends(require_roles("researcher_admin"))])

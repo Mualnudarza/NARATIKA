@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS regions (
     is_survey_active BOOLEAN NOT NULL DEFAULT TRUE,
     baseline_locked BOOLEAN NOT NULL DEFAULT FALSE,
     baseline_locked_at TIMESTAMPTZ,
+    deleted_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -75,3 +76,22 @@ CREATE TABLE IF NOT EXISTS survey_responses (
 
 CREATE INDEX IF NOT EXISTS idx_respondents_region_valid ON respondents(region_id, is_valid_hygiene);
 CREATE INDEX IF NOT EXISTS idx_survey_responses_dim ON survey_responses(dimension_code, stance);
+
+CREATE TABLE IF NOT EXISTS ai_gateways (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(80) NOT NULL UNIQUE,
+    provider_type VARCHAR(30) NOT NULL CHECK (provider_type IN ('9router', 'openai', 'anthropic', 'openrouter', 'custom')),
+    base_url TEXT NOT NULL,
+    api_key_encrypted TEXT NOT NULL DEFAULT '',
+    model_id VARCHAR(120) NOT NULL,
+    default_temperature NUMERIC(3,2) NOT NULL DEFAULT 0.00 CHECK (default_temperature = 0.00),
+    token_saver_header VARCHAR(10) NOT NULL DEFAULT 'off' CHECK (token_saver_header = 'off'),
+    timeout_seconds INTEGER NOT NULL DEFAULT 60,
+    is_active BOOLEAN NOT NULL DEFAULT FALSE,
+    last_tested_at TIMESTAMPTZ,
+    last_test_status VARCHAR(30),
+    last_test_message TEXT,
+    last_latency_ms INTEGER,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

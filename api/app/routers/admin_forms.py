@@ -42,13 +42,13 @@ def list_regions(db: Session = Depends(get_db)):
             """
             SELECT r.id, r.code, r.name, r.campaign_slug, r.province,
                    r.target_min_valid, r.target_max_valid, r.is_survey_active,
-                   r.badge_label, r.welcome_title, r.form_config, r.baseline_locked,
+                   r.badge_label, r.welcome_title, r.form_config, r.baseline_locked, r.deleted_at,
                    COUNT(resp.id) AS total_count,
                    COUNT(resp.id) FILTER (WHERE resp.is_valid_hygiene = TRUE) AS valid_count
             FROM regions r
             LEFT JOIN respondents resp ON resp.region_id = r.id
             GROUP BY r.id
-            ORDER BY r.code
+            ORDER BY (r.deleted_at IS NOT NULL), r.code
             """
         )
     ).mappings().all()
@@ -67,6 +67,7 @@ def list_regions(db: Session = Depends(get_db)):
             "welcome_title": row["welcome_title"],
             "form_config": row["form_config"],
             "baseline_locked": row["baseline_locked"],
+            "deleted_at": row["deleted_at"].isoformat() if row["deleted_at"] else None,
             "total_count": row["total_count"],
             "valid_count": row["valid_count"],
         }
@@ -177,22 +178,46 @@ def update_region(
 
 @router.delete("/{region_id}", dependencies=[Depends(require_roles("researcher_admin"))])
 def delete_region(region_id: str, db: Session = Depends(get_db)):
-    resp_count = db.execute(
-        text("SELECT COUNT(*) FROM respondents WHERE region_id = :rid"),
+    """Soft delete kampanye daerah: menonaktifkan akses publik tanpa menghapus konfigurasi & data responden."""
+    archived = db.execute(
+        text(
+            """
+            UPDATE regions
+            SET deleted_at = NOW(),
+                is_survey_active = FALSE
+            WHERE id = :rid AND deleted_at IS NULL
+            RETURNING id
+            """
+        ),
         {"rid": region_id},
-    ).scalar_one()
-    if resp_count > 0:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Wilayah tidak dapat dihapus karena sudah memiliki data responden.",
-        )
-
-    deleted = db.execute(
-        text("DELETE FROM regions WHERE id = :rid RETURNING id"), {"rid": region_id}
     ).first()
-    if not deleted:
+    if not archived:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Wilayah tidak ditemukan."
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Wilayah tidak ditemukan atau sudah diarsipkan.",
         )
     db.commit()
-    return {"status": "deleted"}
+    return {"status": "archived", "id": region_id}
+
+
+@router.post("/{region_id}/restore", dependencies=[Depends(require_roles("researcher_admin"))])
+def restore_region(region_id: str, db: Session = Depends(get_db)):
+    """Memulihkan kampanye daerah beserta konfigurasi form dan data respondennya."""
+    restored = db.execute(
+        text(
+            """
+            UPDATE regions
+            SET deleted_at = NULL
+            WHERE id = :rid AND deleted_at IS NOT NULL
+            RETURNING id
+            """
+        ),
+        {"rid": region_id},
+    ).first()
+    if not restored:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Wilayah tidak ditemukan di arsip.",
+        )
+    db.commit()
+    return {"status": "restored", "id": region_id}

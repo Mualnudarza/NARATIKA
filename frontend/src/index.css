@@ -289,6 +289,36 @@ body,
     position: static;
     transform: none;
     flex-shrink: 0;
+    transition: width 160ms ease, opacity 160ms ease;
+  }
+
+  .admin-sidebar--collapsed {
+    width: 0;
+    border-right: none;
+    overflow: hidden;
+    opacity: 0;
+  }
+}
+
+.admin-desktop-toggle-btn {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .admin-desktop-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    border-radius: 8px;
+    border: 1px solid var(--sp-border);
+    background: #ffffff;
+    color: var(--sp-ink);
+    cursor: pointer;
+  }
+
+  .admin-desktop-toggle-btn:hover {
+    background-color: #f4f4f5;
   }
 }
 

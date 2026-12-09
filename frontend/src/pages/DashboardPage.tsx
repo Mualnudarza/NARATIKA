@@ -23,8 +23,8 @@ export function DashboardPage() {
   useEffect(() => {
     if (user?.role === 'researcher_admin') {
       authFetch('/api/v1/admin/hygiene/summary')
-        .then((res) => (res.ok ? res.json() : []))
-        .then((data) => setSummaries(data))
+        .then((res) => (res.ok ? res.json() : { regions: [] }))
+        .then((data) => setSummaries(data.regions ?? []))
         .catch(() => {});
     }
   }, [user, authFetch]);
@@ -40,7 +40,7 @@ export function DashboardPage() {
                 <span className="sp-badge-muted">Fase 1</span>
               </div>
               <Text as="h2" size="lg" weight="bold">
-                Pengelolaan Form & Data Hygiene
+                Pengelolaan Form & Responden
               </Text>
               <Text size="sm" color="secondary">
                 Atur kampanye wilayah, ubah pertanyaan & skenario studi kasus layaknya Google Form, serta pantau kuota valid 100–150 responden per daerah.
@@ -51,7 +51,7 @@ export function DashboardPage() {
                     Kelola Form
                   </Link>
                   <Link to="/admin/hygiene" className="sp-btn-secondary" style={{ textDecoration: 'none' }}>
-                    Data Hygiene
+                    Responden & Validasi
                   </Link>
                 </div>
               )}

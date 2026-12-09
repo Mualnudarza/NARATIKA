@@ -2,11 +2,13 @@ import { useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ClipboardList,
-  ExternalLink,
+  Cpu,
   FileSpreadsheet,
   LayoutDashboard,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -16,6 +18,17 @@ export function AdminLayout({ children, title }: { children: ReactNode; title: s
   const location = useLocation();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sidebarHidden, setSidebarHidden] = useState<boolean>(
+    () => localStorage.getItem('naratika_sidebar_hidden') === 'true',
+  );
+
+  const toggleDesktopSidebar = () => {
+    setSidebarHidden((prev) => {
+      const next = !prev;
+      localStorage.setItem('naratika_sidebar_hidden', String(next));
+      return next;
+    });
+  };
 
   const isAdmin = user?.role === 'researcher_admin';
 
@@ -39,7 +52,11 @@ export function AdminLayout({ children, title }: { children: ReactNode; title: s
         />
       )}
 
-      <aside className={`admin-sidebar ${drawerOpen ? 'admin-sidebar--open' : ''}`}>
+      <aside
+        className={`admin-sidebar ${drawerOpen ? 'admin-sidebar--open' : ''} ${
+          sidebarHidden ? 'admin-sidebar--collapsed' : ''
+        }`}
+      >
         <div className="admin-sidebar-brand">
           <Link to="/admin" className="admin-brand-link" onClick={() => setDrawerOpen(false)}>
             <span className="admin-brand-mark">N</span>
@@ -81,18 +98,22 @@ export function AdminLayout({ children, title }: { children: ReactNode; title: s
                 onClick={() => setDrawerOpen(false)}
               >
                 <FileSpreadsheet size={17} />
-                <span>Data Hygiene & Kuota</span>
+                <span>Responden & Validasi</span>
               </Link>
-              <div className="admin-quick-links">
-                <a href="/s/batu" target="_blank" rel="noreferrer" className="admin-quick-link">
-                  <span>/s/batu</span>
-                  <ExternalLink size={12} />
-                </a>
-                <a href="/s/blitar" target="_blank" rel="noreferrer" className="admin-quick-link">
-                  <span>/s/blitar</span>
-                  <ExternalLink size={12} />
-                </a>
-              </div>
+            </div>
+          )}
+
+          {isAdmin && (
+            <div className="admin-nav-section">
+              <div className="admin-nav-heading">Pengaturan & AI</div>
+              <Link
+                to="/admin/gateways"
+                className={navLinkClass('/admin/gateways')}
+                onClick={() => setDrawerOpen(false)}
+              >
+                <Cpu size={17} />
+                <span>AI Gateway</span>
+              </Link>
             </div>
           )}
         </nav>
@@ -119,6 +140,15 @@ export function AdminLayout({ children, title }: { children: ReactNode; title: s
               aria-label="Buka menu"
             >
               <Menu size={18} />
+            </button>
+            <button
+              type="button"
+              className="admin-desktop-toggle-btn"
+              onClick={toggleDesktopSidebar}
+              aria-label={sidebarHidden ? 'Tampilkan sidebar' : 'Sembunyikan sidebar'}
+              title={sidebarHidden ? 'Tampilkan sidebar' : 'Sembunyikan sidebar'}
+            >
+              {sidebarHidden ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
             </button>
             <h1 className="admin-topbar-title">{title}</h1>
           </div>

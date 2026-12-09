@@ -29,6 +29,7 @@ def init_db_and_seed() -> None:
         conn.execute(text("ALTER TABLE regions ADD COLUMN IF NOT EXISTS badge_label VARCHAR(160) NOT NULL DEFAULT ''"))
         conn.execute(text("ALTER TABLE regions ADD COLUMN IF NOT EXISTS welcome_title VARCHAR(255) NOT NULL DEFAULT ''"))
         conn.execute(text("ALTER TABLE regions ADD COLUMN IF NOT EXISTS form_config JSONB NOT NULL DEFAULT '{}'::jsonb"))
+        conn.execute(text("ALTER TABLE regions ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ"))
         conn.execute(text("ALTER TABLE respondents ADD COLUMN IF NOT EXISTS other_details JSONB NOT NULL DEFAULT '{}'::jsonb"))
         conn.execute(text("ALTER TABLE respondents DROP CONSTRAINT IF EXISTS respondents_status_segment_check"))
         conn.execute(text("ALTER TABLE respondents ADD CONSTRAINT respondents_status_segment_check CHECK (status_segment IN ('siswa_sma_smk', 'gap_year', 'mahasiswa_aktif', 'alumni_muda', 'orang_tua_wali', 'pekerja_masyarakat', 'lainnya'))"))

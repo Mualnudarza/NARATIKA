@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ToastProvider } from './context/ToastContext';
 import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { SurveyPage } from './pages/SurveyPage';
+import { AiGatewayPage } from './pages/admin/AiGatewayPage';
 import { FormsManagerPage } from './pages/admin/FormsManagerPage';
 import { HygienePage } from './pages/admin/HygienePage';
 
@@ -29,8 +31,9 @@ function ProtectedRoute({
 
 export default function App() {
   return (
-    <AuthProvider>
-      <Routes>
+    <ToastProvider>
+      <AuthProvider>
+        <Routes>
         <Route path="/s/:campaignSlug" element={<SurveyPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route
@@ -49,17 +52,26 @@ export default function App() {
             </ProtectedRoute>
           }
         />
-        <Route
-          path="/admin/hygiene"
-          element={
-            <ProtectedRoute allowedRoles={['researcher_admin']}>
-              <HygienePage />
-            </ProtectedRoute>
-          }
-        />
-        <Route path="/" element={<Navigate to="/login" replace />} />
-        <Route path="*" element={<Navigate to="/login" replace />} />
-      </Routes>
-    </AuthProvider>
+          <Route
+            path="/admin/hygiene"
+            element={
+              <ProtectedRoute allowedRoles={['researcher_admin']}>
+                <HygienePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/gateways"
+            element={
+              <ProtectedRoute allowedRoles={['researcher_admin']}>
+                <AiGatewayPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="/" element={<Navigate to="/login" replace />} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+      </AuthProvider>
+    </ToastProvider>
   );
 }

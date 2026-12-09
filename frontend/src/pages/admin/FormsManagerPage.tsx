@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Copy, ExternalLink, Plus, Save, Trash2 } from 'lucide-react';
-import { Banner, Stack, Text, TextInput } from '@astryxdesign/core';
+import { Copy, ExternalLink, Plus, RotateCcw, Save, Search, Trash2 } from 'lucide-react';
+import { Stack, Text, TextInput } from '@astryxdesign/core';
 import { AdminLayout } from '../../layouts/AdminLayout';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 
 interface FormOption {
   value: string;
@@ -67,6 +68,7 @@ interface RegionRecord {
   badge_label: string;
   welcome_title: string;
   form_config: FormConfig;
+  deleted_at: string | null;
   total_count: number;
   valid_count: number;
 }
@@ -85,9 +87,11 @@ export function FormsManagerPage() {
   const [newName, setNewName] = useState('');
   const [newSlug, setNewSlug] = useState('');
 
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
+  const toast = useToast();
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [regionFilter, setRegionFilter] = useState<'active' | 'archived' | 'all'>('active');
 
   const loadRegions = async (preferId?: string) => {
     const res = await authFetch('/api/v1/admin/regions');
@@ -111,13 +115,11 @@ export function FormsManagerPage() {
   const selectRegion = (reg: RegionRecord) => {
     setSelectedId(reg.id);
     setDraft(structuredClone(reg));
-    setFeedback(null);
     setConfirmDelete(false);
   };
 
   const handleCreateRegion = async (e: FormEvent) => {
     e.preventDefault();
-    setFeedback(null);
     const res = await authFetch('/api/v1/admin/regions', {
       method: 'POST',
       body: JSON.stringify({
@@ -128,7 +130,7 @@ export function FormsManagerPage() {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      setFeedback({ type: 'error', msg: err.detail ?? 'Gagal membuat kampanye daerah baru.' });
+      toast.error(err.detail ?? 'Gagal membuat kampanye daerah baru.');
       return;
     }
     const created = await res.json();
@@ -137,13 +139,12 @@ export function FormsManagerPage() {
     setNewName('');
     setNewSlug('');
     await loadRegions(created.id);
-    setFeedback({ type: 'success', msg: 'Kampanye daerah baru berhasil dibuat dengan template default.' });
+    toast.success('Kampanye daerah baru berhasil dibuat dengan template default.');
   };
 
   const handleSave = async () => {
     if (!draft) return;
     setSaving(true);
-    setFeedback(null);
     try {
       const syncedDraft = structuredClone(draft);
       syncedDraft.badge_label = syncedDraft.form_config.welcome.badge_label;
@@ -167,12 +168,9 @@ export function FormsManagerPage() {
         throw new Error(err.detail ?? 'Gagal menyimpan perubahan form.');
       }
       await loadRegions(draft.id);
-      setFeedback({ type: 'success', msg: 'Konfigurasi form dan setup daerah berhasil disimpan.' });
+      toast.success('Konfigurasi form dan setup daerah berhasil disimpan.');
     } catch (err) {
-      setFeedback({
-        type: 'error',
-        msg: err instanceof Error ? err.message : 'Terjadi kesalahan saat menyimpan.',
-      });
+      toast.error(err instanceof Error ? err.message : 'Terjadi kesalahan saat menyimpan.');
     } finally {
       setSaving(false);
     }
@@ -180,30 +178,42 @@ export function FormsManagerPage() {
 
   const handleDeleteRegion = async () => {
     if (!draft) return;
-    setFeedback(null);
     const res = await authFetch(`/api/v1/admin/regions/${draft.id}`, {
       method: 'DELETE',
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      setFeedback({
-        type: 'error',
-        msg: err.detail ?? 'Gagal menghapus kampanye form daerah.',
-      });
+      toast.error(err.detail ?? 'Gagal menghapus kampanye form daerah.');
       setConfirmDelete(false);
       return;
     }
     setConfirmDelete(false);
-    setSelectedId('');
-    setDraft(null);
-    await loadRegions();
-    setFeedback({ type: 'success', msg: `Kampanye form "${draft.name}" berhasil dihapus.` });
+    await loadRegions(draft.id);
+    setRegionFilter('archived');
+    toast.success(
+      `Kampanye form "${draft.name}" diarsipkan. Konfigurasi form & data responden tetap aman dan dapat di-restore kapan saja.`,
+    );
+  };
+
+  const handleRestoreRegion = async () => {
+    if (!draft) return;
+    const res = await authFetch(`/api/v1/admin/regions/${draft.id}/restore`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      toast.error(err.detail ?? 'Gagal memulihkan kampanye form.');
+      return;
+    }
+    setRegionFilter('active');
+    await loadRegions(draft.id);
+    toast.success(`Kampanye form "${draft.name}" berhasil dipulihkan beserta setelan formnya.`);
   };
 
   const handleCopyLink = (slug: string) => {
     const url = `${window.location.origin}/s/${slug}`;
     navigator.clipboard.writeText(url);
-    setFeedback({ type: 'success', msg: `Tautan disalin: ${url}` });
+    toast.success(`Tautan disalin: ${url}`);
   };
 
   const addPart1Question = () => {
@@ -258,17 +268,22 @@ export function FormsManagerPage() {
     setDraft(next);
   };
 
+  const filteredRegions = regions.filter((r) => {
+    const isArchived = Boolean(r.deleted_at);
+    if (regionFilter === 'active' && isArchived) return false;
+    if (regionFilter === 'archived' && !isArchived) return false;
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      r.name.toLowerCase().includes(q) ||
+      r.code.toLowerCase().includes(q) ||
+      r.campaign_slug.toLowerCase().includes(q)
+    );
+  });
+
   return (
     <AdminLayout title="Pengelolaan Form & Setup Daerah">
       <Stack gap={5}>
-        {feedback && (
-          <Banner
-            status={feedback.type === 'success' ? 'success' : 'error'}
-            title={feedback.type === 'success' ? 'Berhasil' : 'Perhatian'}
-            description={feedback.msg}
-          />
-        )}
-
         <div className="admin-split-layout">
           {/* Kolom Kiri: Daftar Kampanye Daerah */}
           <div className="survey-card-surface" style={{ padding: 20 }}>
@@ -323,8 +338,39 @@ export function FormsManagerPage() {
                 </form>
               )}
 
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Search size={15} color="#71717a" />
+                <input
+                  type="text"
+                  className="sp-input-inline"
+                  placeholder="Cari nama, kode, atau slug..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {(
+                  [
+                    ['active', 'Aktif'],
+                    ['archived', 'Arsip'],
+                    ['all', 'Semua'],
+                  ] as ['active' | 'archived' | 'all', string][]
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setRegionFilter(key)}
+                    className={`sp-tab-btn ${regionFilter === key ? 'sp-tab-btn--active' : ''}`}
+                    style={{ padding: '5px 10px', fontSize: 12 }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
               <Stack gap={2}>
-                {regions.map((r) => (
+                {filteredRegions.map((r) => (
                   <button
                     key={r.id}
                     type="button"
@@ -338,13 +384,20 @@ export function FormsManagerPage() {
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
                       <span>{r.name}</span>
-                      <span className="sp-badge-muted">{r.is_survey_active ? 'Aktif' : 'Non-Aktif'}</span>
+                      <span className="sp-badge-muted">
+                        {r.deleted_at ? 'Arsip' : r.is_survey_active ? 'Aktif' : 'Non-Aktif'}
+                      </span>
                     </div>
                     <span style={{ fontSize: 12, color: '#52525b' }}>
                       /s/{r.campaign_slug} &middot; Valid: {r.valid_count}/{r.target_min_valid}
                     </span>
                   </button>
                 ))}
+                {filteredRegions.length === 0 && (
+                  <Text size="sm" color="secondary">
+                    Tidak ada kampanye pada filter ini.
+                  </Text>
+                )}
               </Stack>
             </Stack>
           </div>
@@ -364,14 +417,14 @@ export function FormsManagerPage() {
                     paddingBottom: 16,
                   }}
                 >
-                  <div>
+                  <Stack gap={1}>
                     <Text as="h2" size="lg" weight="bold">
                       Editor Form: {draft.name}
                     </Text>
                     <Text size="sm" color="secondary">
                       Tautan publik: /s/{draft.campaign_slug}
                     </Text>
-                  </div>
+                  </Stack>
 
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <button
@@ -509,57 +562,74 @@ export function FormsManagerPage() {
                         marginTop: 12,
                         padding: 18,
                         borderRadius: 12,
-                        border: '1px solid #fecdd3',
-                        backgroundColor: '#fff1f2',
+                        border: draft.deleted_at ? '1px solid #fae345' : '1px solid #fecdd3',
+                        backgroundColor: draft.deleted_at ? '#fefce8' : '#fff1f2',
                       }}
                     >
-                      <Stack gap={3}>
-                        <Text weight="bold" size="sm" style={{ color: '#be123c' }}>
-                          Danger Zone
-                        </Text>
-                        <Text size="sm" style={{ color: '#881337' }}>
-                          Menghapus kampanye form survei ini akan menghapus konfigurasi form wilayah secara permanen. Kampanye yang sudah memiliki data responden tidak dapat dihapus.
-                        </Text>
-                        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                          {!confirmDelete ? (
-                            <button
-                              type="button"
-                              className="sp-btn-danger-icon"
-                              style={{ padding: '8px 14px', fontSize: 13, fontWeight: 600, gap: 6 }}
-                              onClick={() => setConfirmDelete(true)}
-                            >
-                              <Trash2 size={14} />
-                              <span>Hapus Form Survei Ini</span>
+                      {draft.deleted_at ? (
+                        <Stack gap={3}>
+                          <Text weight="bold" size="sm">
+                            Kampanye Dalam Arsip
+                          </Text>
+                          <Text size="sm" color="secondary">
+                            Kampanye ini sedang diarsipkan (link /s/{draft.campaign_slug} non-aktif). Seluruh konfigurasi form dan data responden tetap tersimpan.
+                          </Text>
+                          <div>
+                            <button type="button" className="sp-btn-primary" onClick={handleRestoreRegion}>
+                              <RotateCcw size={14} />
+                              <span>Restore Kampanye Form</span>
                             </button>
-                          ) : (
-                            <>
+                          </div>
+                        </Stack>
+                      ) : (
+                        <Stack gap={3}>
+                          <Text weight="bold" size="sm" style={{ color: '#be123c' }}>
+                            Danger Zone
+                          </Text>
+                          <Text size="sm" style={{ color: '#881337' }}>
+                            Menghapus kampanye akan mengarsipkan form (tautan publik /s/{draft.campaign_slug} dimatikan), namun konfigurasi form dan data responden tetap tersimpan aman untuk di-restore kapan saja.
+                          </Text>
+                          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                            {!confirmDelete ? (
                               <button
                                 type="button"
-                                onClick={handleDeleteRegion}
-                                style={{
-                                  padding: '8px 14px',
-                                  borderRadius: 10,
-                                  border: 'none',
-                                  backgroundColor: '#be123c',
-                                  color: '#ffffff',
-                                  fontSize: 13,
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                }}
+                                className="sp-btn-danger-icon"
+                                style={{ padding: '8px 14px', fontSize: 13, fontWeight: 600, gap: 6 }}
+                                onClick={() => setConfirmDelete(true)}
                               >
-                                Ya, Hapus Permanen
+                                <Trash2 size={14} />
+                                <span>Hapus Form Survei Ini</span>
                               </button>
-                              <button
-                                type="button"
-                                className="sp-btn-secondary"
-                                onClick={() => setConfirmDelete(false)}
-                              >
-                                Batal
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </Stack>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={handleDeleteRegion}
+                                  style={{
+                                    padding: '8px 14px',
+                                    borderRadius: 10,
+                                    border: 'none',
+                                    backgroundColor: '#be123c',
+                                    color: '#ffffff',
+                                    fontSize: 13,
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  Ya, Arsipkan / Hapus
+                                </button>
+                                <button
+                                  type="button"
+                                  className="sp-btn-secondary"
+                                  onClick={() => setConfirmDelete(false)}
+                                >
+                                  Batal
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </Stack>
+                      )}
                     </div>
                   </Stack>
                 )}

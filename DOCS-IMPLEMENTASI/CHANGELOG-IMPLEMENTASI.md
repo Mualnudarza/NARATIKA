@@ -32,3 +32,21 @@ Dokumen ini mencatat seluruh deviasi arsitektur, alur kerja, dan penyesuaian ins
    - Menyeimbangkan seluruh skenario `D1`–`D7` agar selalu memuat dua sisi pertimbangan (manfaat beserta syarat/biaya/pengorbanan) dan memperbaiki kontradiksi pada `D7`.
 5. **Konfigurasi Form Dinamis di PostgreSQL (`regions.form_config`):**
    - Seluruh daftar pertanyaan Bagian 1, Bagian 2, skenario, opsi, dan *placeholder* disimpan sebagai `JSONB` di `regions.form_config` sehingga dapat di-CRUD (tambah/kurangi/edit) layaknya Google Form pada modul Setup di Sprint 2.
+
+---
+
+## 3. Catatan Rilis Sprint 2 (Panel Admin, Pengelolaan Form, Responden & Validasi, AI Gateway)
+
+1. **Panel Admin & Tata Letak Sidebar (`AdminLayout.tsx`, `ToastContext.tsx`):**
+   - Sidebar dilengkapi tombol *hide/show* desktop (persisten di `localStorage`) serta *drawer* mobile, tanpa tautan cepat duplikat di sidebar.
+   - Seluruh notifikasi admin menggunakan *toast* popup di pojok kanan bawah (hilang otomatis dalam 4 detik dan dapat ditutup manual).
+2. **Pengelolaan Form & Soft-Delete/Restore (`admin_forms.py`, `FormsManagerPage.tsx`):**
+   - CRUD kampanye daerah, editor visual *Welcome Screen*, Bagian 1 (`other_details`), dan Bagian 2 (`D1`–`D8`).
+   - Pencarian serta filter (`Aktif`, `Diarsipkan`, `Semua`), mekanisme arsip (*soft delete* via `deleted_at`) di *Danger Zone* yang menjaga seluruh setelan `form_config` dan data responden tetap aman untuk di-*restore* kapan saja.
+3. **Responden & Validasi 2-Level Drilldown (`admin_hygiene.py`, `demo_seeder.py`, `HygienePage.tsx`):**
+   - Penyederhanaan istilah (`Responden & Validasi`, `Valid`, `Tidak Valid`) dengan pemetaan alasan penolakan teknis ke label Bahasa Indonesia.
+   - Level 1 menampilkan 4 kartu KPI (`Total Form Aktif`, `Total Responden`, `Valid / Tidak Valid`, `Penerjemahan AI`), pencarian/filter wilayah, tombol `Isi Data Simulasi` dan `Bersihkan Data` (aktif saat `ENABLE_DEMO_SEEDER=true`), serta grid kartu daerah yang dapat diklik.
+   - Level 2 menampilkan tabel responden per daerah, status `Penerjemahan AI`, *drawer* detail `D1`–`D8`, override manual `Validkan` / `Tolak`, dan ekspor CSV per daerah.
+4. **AI Gateway Dinamis (`ai_gateway.py`, `admin_gateways.py`, `AiGatewayPage.tsx`):**
+   - Tabel `ai_gateways` di PostgreSQL dengan enkripsi `Fernet` (`cryptography`) untuk API key dan masking di UI.
+   - Dukungan `9Router`, `OpenAI`, `OpenRouter`, `Anthropic`, dan `Custom`, normalisasi otomatis `localhost`/`127.0.0.1` ke `host.docker.internal` di Docker, header wajib `X-9Router-Token-Saver: off`, parameter riset deterministik (`temperature = 0`, `top_p = 1`, `stream = false`, `reasoning.enabled = false` untuk OpenRouter), aktivasi tunggal, serta tombol `Uji Koneksi`.
