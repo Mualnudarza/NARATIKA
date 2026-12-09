@@ -2,9 +2,12 @@ import { useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
+  BookOpen,
   ClipboardList,
   Cpu,
   FileSpreadsheet,
+  GitCompare,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -137,6 +140,40 @@ export function AdminLayout({ children, title }: { children: ReactNode; title: s
               >
                 <BarChart3 size={17} />
                 <span>Profil Market Insight</span>
+              </Link>
+              {isAdmin && (
+                <Link
+                  to="/admin/codebooks"
+                  className={navLinkClass('/admin/codebooks')}
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  <BookOpen size={17} />
+                  <span>Manajemen Codebook</span>
+                </Link>
+              )}
+            </div>
+          )}
+
+          {(isAdmin ||
+            user?.role === 'strategic_evaluator' ||
+            user?.role === 'executive_approver') && (
+            <div className="admin-nav-section">
+              <div className="admin-nav-heading">Fase 3 · Panel Strategis</div>
+              <Link
+                to="/admin/baseline"
+                className={navLinkClass('/admin/baseline')}
+                onClick={() => setDrawerOpen(false)}
+              >
+                <Layers size={17} />
+                <span>Shared Baseline</span>
+              </Link>
+              <Link
+                to="/admin/strategic"
+                className={navLinkClass('/admin/strategic')}
+                onClick={() => setDrawerOpen(false)}
+              >
+                <GitCompare size={17} />
+                <span>Panel Dual-Mode</span>
               </Link>
             </div>
           )}

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.services.auth import require_roles
 from app.services.hitl_audit import create_audit_batch, unlock_audit_batch
-from app.services.llm_coder import CODEBOOK_SUBCODES, SENTIMENT_POLARITIES
+from app.services.llm_coder import CODEBOOK_SUBCODES, SENTIMENT_POLARITIES, get_active_codebook
 
 router = APIRouter(prefix="/api/v1/admin/audit", tags=["admin-audit"])
 
@@ -25,9 +25,13 @@ class SubmitBlindAuditRequest(BaseModel):
 
 
 @router.get("/codebook", dependencies=[Depends(require_roles("researcher_admin", "hitl_auditor"))])
-def get_codebook_options():
+def get_codebook_options(db: Session = Depends(get_db)):
+    cb = get_active_codebook(db)
     return {
-        "sub_codes": CODEBOOK_SUBCODES,
+        "version": cb["version"],
+        "title": cb["title"],
+        "sub_codes": cb["sub_codes"],
+        "code_definitions": cb["codes"],
         "sentiment_polarities": SENTIMENT_POLARITIES,
     }
 
@@ -181,7 +185,9 @@ def submit_blind_audit(
     user: dict = Depends(require_roles("researcher_admin", "hitl_auditor")),
     db: Session = Depends(get_db),
 ):
-    if payload.human_sub_code not in CODEBOOK_SUBCODES:
+    cb = get_active_codebook(db)
+    allowed_codes = set(cb["sub_codes"]) | set(CODEBOOK_SUBCODES)
+    if payload.human_sub_code not in allowed_codes:
         raise HTTPException(status_code=422, detail="Sub-kode tidak valid.")
     if payload.human_sentiment_polarity not in SENTIMENT_POLARITIES:
         raise HTTPException(status_code=422, detail="Polaritas sentimen tidak valid.")

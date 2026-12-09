@@ -5,6 +5,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
+from app.db.default_codebook import DEFAULT_CODEBOOK_CODES
 from app.db.default_form_config import build_default_form_config
 
 engine = create_engine(settings.database_url, pool_pre_ping=True)
@@ -101,4 +102,22 @@ def init_db_and_seed() -> None:
                     """
                 ),
                 {"name": name, "email": email, "pw": pw_hash, "role": role, "unit": unit},
+            )
+
+        # Seed codebook default CB-WORTH-V1 jika belum ada
+        cb_exists = conn.execute(text("SELECT COUNT(*) FROM codebooks")).scalar() or 0
+        if cb_exists == 0:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO codebooks (version, title, description, codes, is_active, is_frozen)
+                    VALUES (:ver, :title, :desc, CAST(:codes AS jsonb), TRUE, FALSE)
+                    """
+                ),
+                {
+                    "ver": "CB-WORTH-V1",
+                    "title": "Codebook Hibrida Persepsi Worth It PTS (v1)",
+                    "desc": "Codebook deduktif-induktif berbasis dimensi D1-D8 (Braun & Clarke, 2022) untuk Kota Batu & Blitar.",
+                    "codes": json.dumps(DEFAULT_CODEBOOK_CODES, ensure_ascii=False),
+                },
             )

@@ -7,9 +7,12 @@ import { LoginPage } from './pages/LoginPage';
 import { SurveyPage } from './pages/SurveyPage';
 import { AiGatewayPage } from './pages/admin/AiGatewayPage';
 import { AuditHitlPage } from './pages/admin/AuditHitlPage';
+import { CodebookPage } from './pages/admin/CodebookPage';
 import { FormsManagerPage } from './pages/admin/FormsManagerPage';
 import { HygienePage } from './pages/admin/HygienePage';
 import { MarketInsightPage } from './pages/admin/MarketInsightPage';
+import { SharedBaselinePage } from './pages/admin/SharedBaselinePage';
+import { StrategicPanelPage } from './pages/admin/StrategicPanelPage';
 
 function ProtectedRoute({
   children,
@@ -90,6 +93,34 @@ export default function App() {
                 ]}
               >
                 <MarketInsightPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/codebooks"
+            element={
+              <ProtectedRoute allowedRoles={['researcher_admin']}>
+                <CodebookPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/baseline"
+            element={
+              <ProtectedRoute
+                allowedRoles={['researcher_admin', 'strategic_evaluator', 'executive_approver']}
+              >
+                <SharedBaselinePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/strategic"
+            element={
+              <ProtectedRoute
+                allowedRoles={['researcher_admin', 'strategic_evaluator', 'executive_approver']}
+              >
+                <StrategicPanelPage />
               </ProtectedRoute>
             }
           />

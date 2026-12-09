@@ -174,6 +174,19 @@ CREATE TABLE IF NOT EXISTS ai_execution_logs (
 
 CREATE INDEX IF NOT EXISTS idx_ai_execution_logs_created ON ai_execution_logs(created_at DESC);
 
+CREATE TABLE IF NOT EXISTS codebooks (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    version VARCHAR(40) NOT NULL UNIQUE,
+    title VARCHAR(120) NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    codes JSONB NOT NULL DEFAULT '[]'::jsonb,
+    is_active BOOLEAN NOT NULL DEFAULT FALSE,
+    is_frozen BOOLEAN NOT NULL DEFAULT FALSE,
+    frozen_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS regional_market_insights (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     region_id UUID NOT NULL UNIQUE REFERENCES regions(id) ON DELETE CASCADE,
@@ -187,6 +200,65 @@ CREATE TABLE IF NOT EXISTS regional_market_insights (
     verbatim_bank JSONB NOT NULL DEFAULT '[]'::jsonb,
     is_locked BOOLEAN NOT NULL DEFAULT FALSE,
     locked_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS strategic_baselines (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    region_id UUID NOT NULL UNIQUE REFERENCES regions(id) ON DELETE CASCADE,
+    market_insight_id UUID REFERENCES regional_market_insights(id) ON DELETE SET NULL,
+    external_factors JSONB NOT NULL DEFAULT '[]'::jsonb,
+    internal_domains JSONB NOT NULL DEFAULT '[]'::jsonb,
+    internal_factors JSONB NOT NULL DEFAULT '[]'::jsonb,
+    alternatives JSONB NOT NULL DEFAULT '[]'::jsonb,
+    is_locked BOOLEAN NOT NULL DEFAULT FALSE,
+    locked_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS qspm_individual_scores (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    baseline_id UUID NOT NULL REFERENCES strategic_baselines(id) ON DELETE CASCADE,
+    evaluator_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    evaluator_name VARCHAR(120) NOT NULL,
+    evaluator_role VARCHAR(60) NOT NULL,
+    external_weights JSONB NOT NULL DEFAULT '{}'::jsonb,
+    internal_weights JSONB NOT NULL DEFAULT '{}'::jsonb,
+    attractiveness_scores JSONB NOT NULL DEFAULT '{}'::jsonb,
+    submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (baseline_id, evaluator_id)
+);
+
+CREATE TABLE IF NOT EXISTS secondary_ai_assessments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    baseline_id UUID NOT NULL UNIQUE REFERENCES strategic_baselines(id) ON DELETE CASCADE,
+    gateway_id UUID REFERENCES ai_gateways(id) ON DELETE SET NULL,
+    gateway_model_id VARCHAR(120) NOT NULL DEFAULT '',
+    rubric_weights JSONB NOT NULL DEFAULT '{"D1": 0.30, "D2": 0.25, "D3": 0.25, "D4": 0.20}'::jsonb,
+    evaluations JSONB NOT NULL DEFAULT '[]'::jsonb,
+    gates_passed JSONB NOT NULL DEFAULT '{}'::jsonb,
+    status VARCHAR(32) NOT NULL DEFAULT 'ready_for_review',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS comparison_decisions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    baseline_id UUID NOT NULL UNIQUE REFERENCES strategic_baselines(id) ON DELETE CASCADE,
+    spearman_rho NUMERIC(6,4),
+    top_choice_match BOOLEAN,
+    comparison_matrix JSONB NOT NULL DEFAULT '[]'::jsonb,
+    deviations JSONB NOT NULL DEFAULT '[]'::jsonb,
+    management_status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+    chosen_alternative_id VARCHAR(40),
+    management_notes TEXT NOT NULL DEFAULT '',
+    eval_perceived_usefulness INTEGER,
+    eval_algorithmic_trust INTEGER,
+    eval_value_alignment INTEGER,
+    decided_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    decided_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

@@ -197,3 +197,69 @@ def test_llm_coding_provenance_retry_and_hitl_blind_audit(monkeypatch):
     # Cleanup
     client.post("/api/v1/admin/hygiene/clean-demo", headers=admin_headers)
     client.delete(f"/api/v1/admin/gateways/{gw_id}", headers=admin_headers)
+
+
+def test_codebook_crud_versioning_and_freeze():
+    init_db_and_seed()
+    client = TestClient(app)
+    admin_token = _login(client, "admin@naratika.test")
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # 1. Default CB-WORTH-V1 seeded & active
+    listed = client.get("/api/v1/admin/codebooks", headers=headers)
+    assert listed.status_code == 200
+    cbs = listed.json()
+    v1 = next(c for c in cbs if c["version"] == "CB-WORTH-V1")
+    assert v1["is_active"] is True
+    assert len(v1["codes"]) >= 25
+
+    # 2. Create cloned version CB-TEST-V2 (use unique version if leftover)
+    import uuid
+    ver_name = f"CB-TEST-{uuid.uuid4().hex[:6]}"
+    c_res = client.post(
+        "/api/v1/admin/codebooks",
+        headers=headers,
+        json={
+            "version": ver_name,
+            "title": "Codebook Uji Versi 2",
+            "description": "Uji CRUD dan freeze",
+            "clone_from_id": v1["id"],
+            "is_active": False,
+        },
+    )
+    assert c_res.status_code == 201
+    v2 = c_res.json()
+    assert len(v2["codes"]) == len(v1["codes"])
+
+    # 3. Update title & codes on v2
+    updated_codes = list(v2["codes"])
+    updated_codes.append(
+        {
+            "code_id": "IND-UJI",
+            "dimension": "IND",
+            "origin": "inductive",
+            "label": "Tema Uji Baru",
+            "definition": "Definisi uji",
+            "inclusion_criteria": "Kriteria uji",
+            "example_quote": "",
+        }
+    )
+    u_res = client.put(
+        f"/api/v1/admin/codebooks/{v2['id']}",
+        headers=headers,
+        json={"title": "Codebook Uji Versi 2 Updated", "description": "Updated", "codes": updated_codes},
+    )
+    assert u_res.status_code == 200
+    assert len(u_res.json()["codes"]) == len(v1["codes"]) + 1
+
+    # 4. Freeze v2 & verify edits are blocked
+    f_res = client.post(f"/api/v1/admin/codebooks/{v2['id']}/freeze", headers=headers)
+    assert f_res.status_code == 200
+    assert f_res.json()["is_frozen"] is True
+
+    blocked = client.put(
+        f"/api/v1/admin/codebooks/{v2['id']}",
+        headers=headers,
+        json={"title": "Should Fail", "description": "", "codes": updated_codes},
+    )
+    assert blocked.status_code == 400

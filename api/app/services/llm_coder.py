@@ -6,6 +6,7 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.db.default_codebook import DEFAULT_CODEBOOK_CODES
 from app.services.ai_gateway import (
     build_chat_completions_url,
     build_research_headers,
@@ -185,9 +186,86 @@ def get_active_gateway(db: Session) -> dict[str, Any]:
     }
 
 
+def _build_json_schema(sub_codes: list[str]) -> dict[str, Any]:
+    schema = json.loads(json.dumps(WORTH_IT_JSON_SCHEMA))
+    schema["json_schema"]["schema"]["properties"]["codes"]["items"]["properties"]["sub_code"]["enum"] = sub_codes
+    return schema
+
+
+def _build_system_prompt(codes: list[dict[str, Any]]) -> str:
+    lines = [
+        'Anda adalah analis riset kualitatif akademik untuk penelitian persepsi "Worth It" terhadap Perguruan Tinggi Swasta (PTS).',
+        "Tugas Anda adalah mengkodekan satu jawaban terbuka responden berdasarkan codebook berikut tanpa mengubah atau mengarang kutipan:",
+        "",
+        "RINGKASAN CODEBOOK:",
+    ]
+    for c in codes:
+        cid = c.get("code_id", "")
+        dim = c.get("dimension", "")
+        label = c.get("label", "")
+        defn = c.get("definition", "")
+        lines.append(f"- {cid} [{dim}]: {label}. {defn}")
+    lines.extend(
+        [
+            "",
+            "ATURAN WAJIB:",
+            "1. Setiap `verbatim_quote` HARUS merupakan substring persis (sama huruf besar/kecil, tanda baca, dan ejaan) dari `raw_text`. Dilarang memparafrase atau menggabungkan dua kalimat terpisah.",
+            '2. Pilih 1 sampai 3 `codes` paling relevan. Setiap elemen `codes` HARUS objek JSON `{"sub_code": "...", "verbatim_quote": "..."}` (BUKAN string).',
+            "3. Klasifikasikan `sentiment_polarity` menjadi `POS_WORTH_IT`, `NEG_NOT_WORTH_IT`, `COND_DEPENDENT`, atau `AMBIVALENT`.",
+            "4. Keluarkan HANYA objek JSON valid tanpa markdown atau teks tambahan.",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def get_active_codebook(db: Session) -> dict[str, Any]:
+    row = db.execute(
+        text(
+            """
+            SELECT id, version, title, description, codes, is_frozen
+            FROM codebooks
+            WHERE is_active = TRUE
+            LIMIT 1
+            """
+        )
+    ).mappings().first()
+
+    if not row:
+        codes = DEFAULT_CODEBOOK_CODES
+        sub_codes = [c["code_id"] for c in codes]
+        return {
+            "id": None,
+            "version": CODEBOOK_VERSION,
+            "title": "Codebook Default",
+            "description": "",
+            "codes": codes,
+            "sub_codes": sub_codes,
+            "is_frozen": False,
+            "system_prompt": SYSTEM_PROMPT,
+            "json_schema": WORTH_IT_JSON_SCHEMA,
+        }
+
+    codes = row["codes"] or DEFAULT_CODEBOOK_CODES
+    sub_codes = [c["code_id"] for c in codes if isinstance(c, dict) and c.get("code_id")]
+    if not sub_codes:
+        sub_codes = CODEBOOK_SUBCODES
+    return {
+        "id": str(row["id"]),
+        "version": row["version"],
+        "title": row["title"],
+        "description": row["description"],
+        "codes": codes,
+        "sub_codes": sub_codes,
+        "is_frozen": bool(row["is_frozen"]),
+        "system_prompt": _build_system_prompt(codes),
+        "json_schema": _build_json_schema(sub_codes),
+    }
+
+
 def _invoke_gateway_once(
     gateway: dict[str, Any],
     messages: list[dict[str, str]],
+    response_format: dict[str, Any] = WORTH_IT_JSON_SCHEMA,
 ) -> tuple[dict[str, Any], int]:
     endpoint = build_chat_completions_url(gateway["base_url"])
     headers = build_research_headers(gateway["api_key"])
@@ -196,7 +274,7 @@ def _invoke_gateway_once(
         base_url=gateway["base_url"],
         messages=messages,
         max_tokens=900,
-        response_format=WORTH_IT_JSON_SCHEMA,
+        response_format=response_format,
     )
 
     started = time.perf_counter()
@@ -281,7 +359,9 @@ def code_single_response_item(
     db: Session,
     gateway: dict[str, Any],
     item: dict[str, Any],
+    active_codebook: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    cb = active_codebook or get_active_codebook(db)
     user_prompt = json.dumps(
         {
             "respondent_id": item["respondent_code"],
@@ -297,7 +377,7 @@ def code_single_response_item(
     )
 
     messages: list[dict[str, str]] = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": cb["system_prompt"]},
         {"role": "user", "content": user_prompt},
     ]
 

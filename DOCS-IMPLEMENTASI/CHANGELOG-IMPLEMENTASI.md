@@ -68,3 +68,17 @@ Dokumen ini mencatat seluruh deviasi arsitektur, alur kerja, dan penyesuaian ins
    - Kalkulasi otomatis **Cohen's Kappa** ($\ge 0,75$), **Gwet's AC1** ($\ge 0,80$), **Krippendorff's Alpha** ($\ge 0,80$), dan **Strict Hallucination Rate** ($= 0\%$) untuk status gerbang `LOLOS_FASE_2`.
 4. **Generator Profil Market Insight (`market_insight.py`, `admin_insights.py`, `MarketInsightPage.tsx` / FR-2.7):**
    - Tabel `regional_market_insights` mengagregasi peringkat dimensi, peta sentimen, kebutuhan/tema induktif dominan, dan bank bukti verbatim terverifikasi, dengan penguncian ke Fase 3 (`LOLOS_FASE_2`) serta ekspor Markdown/JSON.
+
+---
+
+## 5. Catatan Rilis Sprint 4 (Manajemen Codebook, Shared Baseline, Panel Dual-Mode & Komparasi Fase 3)
+
+1. **Manajemen Codebook Berversi (`codebooks`, `default_codebook.py`, `admin_codebooks.py`, `CodebookPage.tsx` / FR-2.1):**
+   - Tabel `codebooks` dengan *seed* awal `CB-WORTH-V1` (25 kode `D1-01`..`D8-02`, `IND-NEW`, `NON-CODE`), fitur kloning versi, aktivasi, serta pembekuan (*freeze*) versi riset.
+   - `llm_coder.py` dan `admin_audit.py` membaca codebook aktif langsung dari database.
+2. **Shared Input Baseline (`strategic_baselines`, `SharedBaselinePage.tsx` / FR-3.1–FR-3.3):**
+   - Penarikan Faktor Eksternal (`O/T`) dari Profil Market Insight Fase 2, pengisian 8 Domain Internal (`D-INT-1`..`D-INT-8`), kurasi Faktor Internal (`S/W`), penetapan Alternatif Strategi, serta penguncian baseline (`is_locked = TRUE`).
+3. **Panel Dual-Mode: QSPM Primary vs AI Secondary (`phase3_engine.py`, `admin_phase3.py`, `StrategicPanelPage.tsx` / FR-3.4–FR-3.9):**
+   - **Mode Primary**: Input bobot individu ($\sum W = 1,00$) & $AS_{ij}$ (0–4) multi-evaluator, agregasi $\bar{W}_i$ & $\overline{AS}_{ij}$, kalkulasi deterministik $TAS$, $STAS \in [0, 8]$, $S_{\text{norm}}$, $Z$-score, dan deteksi *near-tie*.
+   - **Mode Secondary**: Evaluasi rubrik 4 dimensi ($D_1$–$D_4$) via AI Gateway aktif (`task_type = phase3_secondary`), kalkulasi deterministik $SAIS \in [1, 4]$, dan validasi 4 Gerbang Admisi Saup et al. (2026) (`quality`, `provenance`, `explainability`, `accountability`).
+   - **Komparasi & Keputusan**: Perhitungan korelasi **Spearman ($\rho$)**, *Top-Choice Match*, $\Delta Z$, $\Delta S_{\text{norm}}$, pencatatan keputusan pimpinan + evaluasi skala 1–5, dan ekspor laporan Markdown.
