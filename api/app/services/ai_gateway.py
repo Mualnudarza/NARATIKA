@@ -6,6 +6,8 @@ from typing import Any
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.config import settings
 
@@ -134,6 +136,9 @@ def test_gateway_connection(
             }
 
         data = resp.json()
+        usage = data.get("usage") or {}
+        prompt_tokens = int(usage.get("prompt_tokens") or 0)
+        completion_tokens = int(usage.get("completion_tokens") or 0)
         choices = data.get("choices") or []
         if not choices:
             return {
@@ -143,6 +148,8 @@ def test_gateway_connection(
                 "latency_ms": latency_ms,
                 "endpoint": endpoint,
                 "model_reply": None,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
             }
 
         message_obj = choices[0].get("message") or {}
@@ -154,6 +161,8 @@ def test_gateway_connection(
             "latency_ms": latency_ms,
             "endpoint": endpoint,
             "model_reply": content,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
         }
     except Exception as exc:
         latency_ms = int((time.perf_counter() - started) * 1000)
@@ -164,4 +173,52 @@ def test_gateway_connection(
             "latency_ms": latency_ms,
             "endpoint": endpoint,
             "model_reply": None,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
         }
+
+
+def log_ai_execution(
+    db: Session,
+    *,
+    gateway_id: str | None,
+    gateway_name: str,
+    model_id: str,
+    task_type: str,
+    reference_id: str | None = None,
+    prompt_tokens: int = 0,
+    completion_tokens: int = 0,
+    latency_ms: int = 0,
+    status: str = "success",
+    error_message: str | None = None,
+) -> None:
+    total_tokens = max(0, int(prompt_tokens) + int(completion_tokens))
+    db.execute(
+        text(
+            """
+            INSERT INTO ai_execution_logs (
+                gateway_id, gateway_name, model_id, task_type, reference_id,
+                prompt_tokens, completion_tokens, total_tokens,
+                latency_ms, status, error_message
+            )
+            VALUES (
+                :gateway_id, :gateway_name, :model_id, :task_type, :reference_id,
+                :prompt_tokens, :completion_tokens, :total_tokens,
+                :latency_ms, :status, :error_message
+            )
+            """
+        ),
+        {
+            "gateway_id": gateway_id,
+            "gateway_name": gateway_name,
+            "model_id": model_id,
+            "task_type": task_type,
+            "reference_id": reference_id,
+            "prompt_tokens": int(prompt_tokens or 0),
+            "completion_tokens": int(completion_tokens or 0),
+            "total_tokens": total_tokens,
+            "latency_ms": int(latency_ms or 0),
+            "status": "success" if status == "success" else "error",
+            "error_message": error_message,
+        },
+    )

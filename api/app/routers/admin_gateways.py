@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -11,6 +11,7 @@ from app.services.ai_gateway import (
     build_chat_completions_url,
     decrypt_api_key,
     encrypt_api_key,
+    log_ai_execution,
     mask_api_key,
     test_gateway_connection,
 )
@@ -80,6 +81,84 @@ def list_gateways(db: Session = Depends(get_db)):
         )
     ).mappings().all()
     return [_serialize_gateway(r) for r in rows]
+
+
+@router.get("/logs", dependencies=[Depends(require_roles("researcher_admin"))])
+def list_execution_logs(
+    status_filter: str = Query(default="all", pattern="^(all|success|error)$"),
+    task_type: str = Query(default="all"),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    conditions = ["1=1"]
+    params: dict = {"lim": limit}
+
+    if status_filter != "all":
+        conditions.append("status = :st")
+        params["st"] = status_filter
+    if task_type != "all":
+        conditions.append("task_type = :tt")
+        params["tt"] = task_type
+
+    where_sql = " AND ".join(conditions)
+
+    summary_row = db.execute(
+        text(
+            """
+            SELECT COUNT(*) AS total_calls,
+                   COUNT(*) FILTER (WHERE status = 'success') AS success_calls,
+                   COUNT(*) FILTER (WHERE status = 'error') AS error_calls,
+                   COALESCE(SUM(prompt_tokens), 0) AS total_prompt_tokens,
+                   COALESCE(SUM(completion_tokens), 0) AS total_completion_tokens,
+                   COALESCE(ROUND(AVG(latency_ms)), 0) AS avg_latency_ms
+            FROM ai_execution_logs
+            """
+        )
+    ).mappings().first()
+
+    log_rows = db.execute(
+        text(
+            f"""
+            SELECT id, gateway_id, gateway_name, model_id, task_type, reference_id,
+                   prompt_tokens, completion_tokens, total_tokens,
+                   latency_ms, status, error_message, created_at
+            FROM ai_execution_logs
+            WHERE {where_sql}
+            ORDER BY created_at DESC
+            LIMIT :lim
+            """
+        ),
+        params,
+    ).mappings().all()
+
+    return {
+        "summary": {
+            "total_calls": int(summary_row["total_calls"]),
+            "success_calls": int(summary_row["success_calls"]),
+            "error_calls": int(summary_row["error_calls"]),
+            "total_prompt_tokens": int(summary_row["total_prompt_tokens"]),
+            "total_completion_tokens": int(summary_row["total_completion_tokens"]),
+            "avg_latency_ms": int(summary_row["avg_latency_ms"]),
+        },
+        "logs": [
+            {
+                "id": str(r["id"]),
+                "gateway_id": str(r["gateway_id"]) if r["gateway_id"] else None,
+                "gateway_name": r["gateway_name"],
+                "model_id": r["model_id"],
+                "task_type": r["task_type"],
+                "reference_id": r["reference_id"],
+                "prompt_tokens": r["prompt_tokens"],
+                "completion_tokens": r["completion_tokens"],
+                "total_tokens": r["total_tokens"],
+                "latency_ms": r["latency_ms"],
+                "status": r["status"],
+                "error_message": r["error_message"],
+                "created_at": r["created_at"].isoformat() if r["created_at"] else None,
+            }
+            for r in log_rows
+        ],
+    }
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_roles("researcher_admin"))])
@@ -225,7 +304,7 @@ def test_gateway(gateway_id: str, db: Session = Depends(get_db)):
     row = db.execute(
         text(
             """
-            SELECT id, base_url, api_key_encrypted, model_id, timeout_seconds
+            SELECT id, name, base_url, api_key_encrypted, model_id, timeout_seconds
             FROM ai_gateways
             WHERE id = :gid
             """
@@ -241,6 +320,20 @@ def test_gateway(gateway_id: str, db: Session = Depends(get_db)):
         api_key=plain_key,
         model_id=row["model_id"],
         timeout_seconds=row["timeout_seconds"],
+    )
+
+    log_ai_execution(
+        db,
+        gateway_id=gateway_id,
+        gateway_name=row["name"],
+        model_id=row["model_id"],
+        task_type="gateway_test",
+        reference_id=gateway_id,
+        prompt_tokens=result.get("prompt_tokens", 0),
+        completion_tokens=result.get("completion_tokens", 0),
+        latency_ms=result["latency_ms"],
+        status="success" if result["ok"] else "error",
+        error_message=None if result["ok"] else result["message"],
     )
 
     updated = db.execute(

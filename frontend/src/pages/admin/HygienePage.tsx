@@ -59,6 +59,21 @@ interface RespondentRow {
   is_valid_hygiene: boolean;
   hygiene_rejection_reason: string | null;
   submitted_at: string | null;
+  coded_items_count?: number;
+  manual_review_count?: number;
+  translation_status?: 'BELUM' | 'SEBAGIAN' | 'PERLU_TINJAUAN' | 'SELESAI';
+}
+
+interface LlmCodingItem {
+  id: string;
+  dimension_code: string;
+  primary_sub_code: string;
+  codes: { sub_code: string; verbatim_quote: string }[];
+  sentiment_polarity: string;
+  attitude_text_mismatch: boolean;
+  rationale: string;
+  provenance_verified: boolean;
+  status: string;
 }
 
 interface RespondentDetail extends RespondentRow {
@@ -99,10 +114,13 @@ export function HygienePage() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'valid' | 'flagged'>('all');
   const [respondentSearch, setRespondentSearch] = useState('');
   const [detail, setDetail] = useState<RespondentDetail | null>(null);
+  const [detailCodings, setDetailCodings] = useState<LlmCodingItem[]>([]);
   const toast = useToast();
   const [seeding, setSeeding] = useState(false);
   const [cleaning, setCleaning] = useState(false);
   const [confirmClean, setConfirmClean] = useState(false);
+  const [codingBatch, setCodingBatch] = useState(false);
+  const [codingRespondentId, setCodingRespondentId] = useState<string | null>(null);
 
   const loadSummary = async () => {
     const res = await authFetch('/api/v1/admin/hygiene/summary');
@@ -163,9 +181,65 @@ export function HygienePage() {
   }, [rows, respondentSearch]);
 
   const openDetail = async (id: string) => {
-    const res = await authFetch(`/api/v1/admin/hygiene/respondents/${id}`);
-    if (res.ok) {
-      setDetail(await res.json());
+    const [detailRes, codingRes] = await Promise.all([
+      authFetch(`/api/v1/admin/hygiene/respondents/${id}`),
+      authFetch(`/api/v1/admin/coding/respondent/${id}`),
+    ]);
+    if (detailRes.ok) {
+      setDetail(await detailRes.json());
+    }
+    if (codingRes.ok) {
+      setDetailCodings(await codingRes.json());
+    } else {
+      setDetailCodings([]);
+    }
+  };
+
+  const handleCodeRespondent = async (id: string) => {
+    setCodingRespondentId(id);
+    try {
+      const res = await authFetch(`/api/v1/admin/coding/respondent/${id}`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(
+          `Penerjemahan selesai (${data.verified_count ?? 0}/${data.total_items ?? 0} terverifikasi).`,
+        );
+        await loadSummary();
+        if (selectedRegionId) {
+          await loadRespondents(selectedRegionId, statusFilter);
+        }
+        if (detail && detail.id === id) {
+          await openDetail(id);
+        }
+      } else {
+        toast.error(data.detail ?? 'Gagal menerjemahkan responden.');
+      }
+    } finally {
+      setCodingRespondentId(null);
+    }
+  };
+
+  const handleCodeRegionBatch = async () => {
+    if (!selectedRegionId) return;
+    setCodingBatch(true);
+    try {
+      const res = await authFetch(`/api/v1/admin/coding/region/${selectedRegionId}/batch?limit=10`, {
+        method: 'POST',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(
+          data.processed_respondents > 0
+            ? `Selesai menerjemahkan ${data.processed_respondents} responden (${data.verified_count}/${data.total_items} butir terverifikasi).`
+            : 'Semua responden valid di wilayah ini sudah diterjemahkan.',
+        );
+        await loadSummary();
+        await loadRespondents(selectedRegionId, statusFilter);
+      } else {
+        toast.error(data.detail ?? 'Gagal memproses terjemahan batch.');
+      }
+    } finally {
+      setCodingBatch(false);
     }
   };
 
@@ -599,12 +673,12 @@ export function HygienePage() {
                 <button
                   type="button"
                   className="sp-btn-secondary"
-                  disabled
-                  title="Tersedia pada Sprint 3 (AI Gateway & Koding LLM)"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: 0.6 }}
+                  onClick={handleCodeRegionBatch}
+                  disabled={codingBatch || selectedRegion.valid_count === 0}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
                 >
                   <Languages size={15} />
-                  <span>Terjemahkan Semua (Sprint 3)</span>
+                  <span>{codingBatch ? 'Menerjemahkan...' : 'Terjemahkan Semua'}</span>
                 </button>
                 <button
                   type="button"
@@ -741,10 +815,58 @@ export function HygienePage() {
                           )}
                         </td>
                         <td style={{ padding: '12px 8px' }}>
-                          <span className="sp-badge-muted">Belum Diterjemahkan</span>
+                          {row.translation_status === 'SELESAI' ? (
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                                padding: '3px 10px',
+                                borderRadius: 999,
+                                background: '#dcfce7',
+                                color: '#166534',
+                                fontSize: 12,
+                                fontWeight: 600,
+                              }}
+                            >
+                              Selesai ({row.coded_items_count ?? 8}/8)
+                            </span>
+                          ) : row.translation_status === 'PERLU_TINJAUAN' ? (
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                padding: '3px 10px',
+                                borderRadius: 999,
+                                background: '#fef3c7',
+                                color: '#92400e',
+                                fontSize: 12,
+                                fontWeight: 600,
+                              }}
+                            >
+                              Perlu Tinjauan ({row.manual_review_count})
+                            </span>
+                          ) : row.translation_status === 'SEBAGIAN' ? (
+                            <span className="sp-badge-accent">
+                              Sebagian ({row.coded_items_count}/8)
+                            </span>
+                          ) : (
+                            <span className="sp-badge-muted">Belum Diterjemahkan</span>
+                          )}
                         </td>
                         <td style={{ padding: '12px 8px', textAlign: 'right' }}>
-                          <div style={{ display: 'inline-flex', gap: 6 }}>
+                          <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                            {row.is_valid_hygiene && (
+                              <button
+                                type="button"
+                                className="sp-btn-secondary"
+                                onClick={() => handleCodeRespondent(row.id)}
+                                disabled={codingRespondentId === row.id || codingBatch}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '6px 10px' }}
+                              >
+                                <Languages size={14} />
+                                <span>{codingRespondentId === row.id ? 'Proses...' : 'Terjemahkan'}</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="sp-btn-secondary"
@@ -907,27 +1029,82 @@ export function HygienePage() {
                 </div>
 
                 <Stack gap={3}>
-                  <Text size="sm" weight="bold">
-                    Jawaban Dimensi (D1–D8)
-                  </Text>
-                  {detail.answers.map((ans) => (
-                    <div key={ans.dimension_code} className="survey-card-surface" style={{ padding: 14 }}>
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          marginBottom: 6,
-                        }}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Text size="sm" weight="bold">
+                      Jawaban Dimensi (D1–D8) & Koding AI
+                    </Text>
+                    {detail.is_valid_hygiene && (
+                      <button
+                        type="button"
+                        className="sp-btn-primary"
+                        onClick={() => handleCodeRespondent(detail.id)}
+                        disabled={codingRespondentId === detail.id}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px' }}
                       >
-                        <span className="sp-badge-accent">{ans.dimension_code}</span>
-                        <span style={{ fontSize: 12, color: '#64748b' }}>
-                          {ans.stance} · {ans.char_count} karakter · {ans.screen_duration_seconds} dtk
+                        <Languages size={14} />
+                        <span>
+                          {codingRespondentId === detail.id ? 'Menerjemahkan...' : 'Terjemahkan AI'}
                         </span>
+                      </button>
+                    )}
+                  </div>
+                  {detail.answers.map((ans) => {
+                    const coding = detailCodings.find((c) => c.dimension_code === ans.dimension_code);
+                    return (
+                      <div key={ans.dimension_code} className="survey-card-surface" style={{ padding: 14 }}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            marginBottom: 6,
+                          }}
+                        >
+                          <span className="sp-badge-accent">{ans.dimension_code}</span>
+                          <span style={{ fontSize: 12, color: '#64748b' }}>
+                            {ans.stance} · {ans.char_count} karakter · {ans.screen_duration_seconds} dtk
+                          </span>
+                        </div>
+                        <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55 }}>{ans.reason_text}</p>
+
+                        {coding && (
+                          <div
+                            style={{
+                              marginTop: 10,
+                              padding: 10,
+                              borderRadius: 10,
+                              background: coding.provenance_verified ? '#f0fdf4' : '#fef3c7',
+                              fontSize: 12.5,
+                              lineHeight: 1.5,
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: 6,
+                                marginBottom: 4,
+                              }}
+                            >
+                              <strong>
+                                {coding.primary_sub_code} · {coding.sentiment_polarity}
+                              </strong>
+                              <span style={{ fontWeight: 700 }}>
+                                {coding.provenance_verified ? 'Provenance Verified' : 'Perlu Tinjauan Manual'}
+                              </span>
+                            </div>
+                            <div style={{ color: '#334155', marginBottom: 4 }}>{coding.rationale}</div>
+                            {coding.codes?.map((c, idx) => (
+                              <div key={idx} style={{ color: '#475569' }}>
+                                <code>{c.sub_code}</code>: &ldquo;{c.verbatim_quote}&rdquo;
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55 }}>{ans.reason_text}</p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </Stack>
               </Stack>
             </div>

@@ -95,3 +95,98 @@ CREATE TABLE IF NOT EXISTS ai_gateways (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS llm_codings (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    survey_response_id UUID NOT NULL REFERENCES survey_responses(id) ON DELETE CASCADE,
+    gateway_id UUID REFERENCES ai_gateways(id) ON DELETE SET NULL,
+    gateway_model_id VARCHAR(120) NOT NULL DEFAULT '',
+    codebook_version VARCHAR(40) NOT NULL DEFAULT 'CB-WORTH-V1',
+    prompt_version VARCHAR(40) NOT NULL DEFAULT 'PROMPT-V1',
+    primary_sub_code VARCHAR(32) NOT NULL,
+    codes JSONB NOT NULL DEFAULT '[]'::jsonb,
+    sentiment_polarity VARCHAR(32) NOT NULL,
+    attitude_text_mismatch BOOLEAN NOT NULL DEFAULT FALSE,
+    rationale TEXT NOT NULL,
+    inductive_candidate JSONB,
+    provenance_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    status VARCHAR(32) NOT NULL DEFAULT 'VERIFIED',
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    latency_ms INTEGER,
+    raw_llm_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (survey_response_id, codebook_version, prompt_version)
+);
+
+CREATE TABLE IF NOT EXISTS hitl_audit_batches (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    region_id UUID NOT NULL REFERENCES regions(id) ON DELETE CASCADE,
+    codebook_version VARCHAR(40) NOT NULL DEFAULT 'CB-WORTH-V1',
+    sample_ratio NUMERIC(4,2) NOT NULL DEFAULT 0.25,
+    random_seed INTEGER NOT NULL DEFAULT 20261206,
+    total_items INTEGER NOT NULL DEFAULT 0,
+    sampled_items INTEGER NOT NULL DEFAULT 0,
+    is_unlocked BOOLEAN NOT NULL DEFAULT FALSE,
+    unlocked_at TIMESTAMPTZ,
+    cohens_kappa NUMERIC(6,4),
+    gwets_ac1 NUMERIC(6,4),
+    krippendorffs_alpha NUMERIC(6,4),
+    strict_hallucination_rate NUMERIC(6,4),
+    gate_status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+    created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS hitl_audits (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    batch_id UUID NOT NULL REFERENCES hitl_audit_batches(id) ON DELETE CASCADE,
+    llm_coding_id UUID NOT NULL REFERENCES llm_codings(id) ON DELETE CASCADE,
+    auditor_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    stratum_key VARCHAR(120) NOT NULL,
+    human_sub_code VARCHAR(32),
+    human_sentiment_polarity VARCHAR(32),
+    quote_integrity_valid BOOLEAN,
+    is_agreement BOOLEAN,
+    auditor_notes TEXT,
+    audited_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (batch_id, llm_coding_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_llm_codings_response ON llm_codings(survey_response_id);
+CREATE INDEX IF NOT EXISTS idx_hitl_audits_batch ON hitl_audits(batch_id);
+
+CREATE TABLE IF NOT EXISTS ai_execution_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    gateway_id UUID REFERENCES ai_gateways(id) ON DELETE SET NULL,
+    gateway_name VARCHAR(80) NOT NULL DEFAULT '',
+    model_id VARCHAR(120) NOT NULL,
+    task_type VARCHAR(40) NOT NULL,
+    reference_id VARCHAR(120),
+    prompt_tokens INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    total_tokens INTEGER NOT NULL DEFAULT 0,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL CHECK (status IN ('success', 'error')),
+    error_message TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_execution_logs_created ON ai_execution_logs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS regional_market_insights (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    region_id UUID NOT NULL UNIQUE REFERENCES regions(id) ON DELETE CASCADE,
+    audit_batch_id UUID REFERENCES hitl_audit_batches(id) ON DELETE SET NULL,
+    codebook_version VARCHAR(40) NOT NULL DEFAULT 'CB-WORTH-V1',
+    total_respondents_coded INTEGER NOT NULL DEFAULT 0,
+    total_items_coded INTEGER NOT NULL DEFAULT 0,
+    dimension_ranking JSONB NOT NULL DEFAULT '[]'::jsonb,
+    sentiment_map JSONB NOT NULL DEFAULT '{}'::jsonb,
+    regional_needs JSONB NOT NULL DEFAULT '[]'::jsonb,
+    verbatim_bank JSONB NOT NULL DEFAULT '[]'::jsonb,
+    is_locked BOOLEAN NOT NULL DEFAULT FALSE,
+    locked_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

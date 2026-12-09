@@ -50,3 +50,21 @@ Dokumen ini mencatat seluruh deviasi arsitektur, alur kerja, dan penyesuaian ins
 4. **AI Gateway Dinamis (`ai_gateway.py`, `admin_gateways.py`, `AiGatewayPage.tsx`):**
    - Tabel `ai_gateways` di PostgreSQL dengan enkripsi `Fernet` (`cryptography`) untuk API key dan masking di UI.
    - Dukungan `9Router`, `OpenAI`, `OpenRouter`, `Anthropic`, dan `Custom`, normalisasi otomatis `localhost`/`127.0.0.1` ke `host.docker.internal` di Docker, header wajib `X-9Router-Token-Saver: off`, parameter riset deterministik (`temperature = 0`, `top_p = 1`, `stream = false`, `reasoning.enabled = false` untuk OpenRouter), aktivasi tunggal, serta tombol `Uji Koneksi`.
+
+---
+
+## 4. Catatan Rilis Sprint 3 (Log Eksekusi AI, Koding LLM, Audit HITL, & Profil Market Insight)
+
+1. **Audit Log Eksekusi AI (`ai_execution_logs` / FR-4.5):**
+   - Tabel `ai_execution_logs` di PostgreSQL mencatat seluruh panggilan LLM (`gateway_test`, `phase2_coding`, `phase2_coding_retry`) lengkap dengan `prompt_tokens`, `completion_tokens`, `total_tokens`, `latency_ms`, `status`, dan `error_message`.
+   - Tab **Log Eksekusi AI** pada `AiGatewayPage.tsx` menyajikan ringkasan KPI token/latensi serta tabel riwayat panggilan.
+2. **Pipeline Penerjemahan AI & Provenance Verifier (`llm_coder.py`, `admin_coding.py`, `HygienePage.tsx`):**
+   - Pemrosesan sekuensial per butir `D1`–`D8` melalui AI Gateway aktif dengan `temperature = 0`, JSON Schema strict `worth_it_thematic_coding_v1`, normalisasi defensif, dan fallback `response_format` untuk kompatibilitas 9Router.
+   - Verifikasi *exact substring* `verbatim_quote` dengan 1 kali retry otomatis dan status `VERIFIED` / `NEEDS_MANUAL_REVIEW`.
+   - Integrasi pada `HygienePage.tsx` (`Terjemahkan Semua` batch per wilayah, tombol `Terjemahkan` per responden, dan hasil koding di *Detail Drawer*), serta perpanjangan timeout proxy Nginx (`proxy_read_timeout 600s`).
+3. **Audit HITL & Kalkulator Reliabilitas (`hitl_audit.py`, `admin_audit.py`, `AuditHitlPage.tsx`):**
+   - Sampling acak terstratifikasi 25% berbasis `(Wilayah, Segmen, Sikap)` dengan `random_seed` deterministik.
+   - Mode *Blind Coding* menyembunyikan label AI hingga seluruh item diaudit dan batch di-*unlock*, lengkap dengan panel **Panduan Codebook (`CB-WORTH-V1`)**.
+   - Kalkulasi otomatis **Cohen's Kappa** ($\ge 0,75$), **Gwet's AC1** ($\ge 0,80$), **Krippendorff's Alpha** ($\ge 0,80$), dan **Strict Hallucination Rate** ($= 0\%$) untuk status gerbang `LOLOS_FASE_2`.
+4. **Generator Profil Market Insight (`market_insight.py`, `admin_insights.py`, `MarketInsightPage.tsx` / FR-2.7):**
+   - Tabel `regional_market_insights` mengagregasi peringkat dimensi, peta sentimen, kebutuhan/tema induktif dominan, dan bank bukti verbatim terverifikasi, dengan penguncian ke Fase 3 (`LOLOS_FASE_2`) serta ekspor Markdown/JSON.

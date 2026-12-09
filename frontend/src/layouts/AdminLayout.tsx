@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
+  BarChart3,
   ClipboardList,
   Cpu,
   FileSpreadsheet,
@@ -9,6 +10,7 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -113,6 +115,28 @@ export function AdminLayout({ children, title }: { children: ReactNode; title: s
               >
                 <Cpu size={17} />
                 <span>AI Gateway</span>
+              </Link>
+            </div>
+          )}
+
+          {(isAdmin || user?.role === 'hitl_auditor') && (
+            <div className="admin-nav-section">
+              <div className="admin-nav-heading">Fase 2 · Audit Reliabilitas</div>
+              <Link
+                to="/admin/audit"
+                className={navLinkClass('/admin/audit')}
+                onClick={() => setDrawerOpen(false)}
+              >
+                <ShieldCheck size={17} />
+                <span>Audit HITL</span>
+              </Link>
+              <Link
+                to="/admin/insights"
+                className={navLinkClass('/admin/insights')}
+                onClick={() => setDrawerOpen(false)}
+              >
+                <BarChart3 size={17} />
+                <span>Profil Market Insight</span>
               </Link>
             </div>
           )}

@@ -295,6 +295,13 @@ def test_ai_gateway_specs_and_crud(monkeypatch):
     assert body["test_result"]["ok"] is True
     assert body["gateway"]["last_test_status"] == "SUCCESS"
 
+    # Verifikasi log eksekusi tercatat di ai_execution_logs
+    logs_res = client.get("/api/v1/admin/gateways/logs", headers=headers)
+    assert logs_res.status_code == 200
+    logs_body = logs_res.json()
+    assert logs_body["summary"]["total_calls"] >= 1
+    assert any(l["task_type"] == "gateway_test" and l["status"] == "success" for l in logs_body["logs"])
+
     # Bersihkan gateway test
     assert client.delete(f"/api/v1/admin/gateways/{g1['id']}", headers=headers).status_code == 200
     assert client.delete(f"/api/v1/admin/gateways/{g2['id']}", headers=headers).status_code == 200

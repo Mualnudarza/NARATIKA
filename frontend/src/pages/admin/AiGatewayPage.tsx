@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
+  Activity,
   CheckCircle2,
   Cpu,
   Pencil,
   Play,
   Plus,
   Power,
+  RefreshCw,
   Trash2,
   X,
   XCircle,
@@ -34,6 +36,33 @@ interface AiGatewayItem {
   last_test_status: string | null;
   last_test_message: string | null;
   last_latency_ms: number | null;
+}
+
+interface ExecutionLogItem {
+  id: string;
+  gateway_name: string;
+  model_id: string;
+  task_type: string;
+  reference_id: string | null;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  latency_ms: number;
+  status: 'success' | 'error';
+  error_message: string | null;
+  created_at: string | null;
+}
+
+interface ExecutionLogsResponse {
+  summary: {
+    total_calls: number;
+    success_calls: number;
+    error_calls: number;
+    total_prompt_tokens: number;
+    total_completion_tokens: number;
+    avg_latency_ms: number;
+  };
+  logs: ExecutionLogItem[];
 }
 
 const PROVIDER_PRESETS: Record<
@@ -76,7 +105,11 @@ export function AiGatewayPage() {
   const { authFetch } = useAuth();
   const toast = useToast();
 
+  const [activeTab, setActiveTab] = useState<'gateways' | 'logs'>('gateways');
   const [gateways, setGateways] = useState<AiGatewayItem[]>([]);
+  const [logsData, setLogsData] = useState<ExecutionLogsResponse | null>(null);
+  const [logStatusFilter, setLogStatusFilter] = useState<'all' | 'success' | 'error'>('all');
+  const [loadingLogs, setLoadingLogs] = useState(false);
   const [loading, setLoading] = useState(true);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -103,10 +136,29 @@ export function AiGatewayPage() {
     }
   };
 
+  const loadLogs = async (statusFilter: 'all' | 'success' | 'error' = logStatusFilter) => {
+    setLoadingLogs(true);
+    try {
+      const res = await authFetch(`/api/v1/admin/gateways/logs?status_filter=${statusFilter}&limit=100`);
+      if (res.ok) {
+        setLogsData(await res.json());
+      }
+    } finally {
+      setLoadingLogs(false);
+    }
+  };
+
   useEffect(() => {
     loadGateways();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (activeTab === 'logs') {
+      loadLogs(logStatusFilter);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, logStatusFilter]);
 
   const openCreateModal = () => {
     setEditing(null);
@@ -257,16 +309,178 @@ export function AiGatewayPage() {
             </Text>
           </div>
 
-          <button
-            type="button"
-            className="sp-btn-primary"
-            onClick={openCreateModal}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
-          >
-            <Plus size={16} />
-            <span>Tambah AI Gateway</span>
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={activeTab === 'gateways' ? 'sp-btn-primary' : 'sp-btn-secondary'}
+              onClick={() => setActiveTab('gateways')}
+            >
+              Daftar Gateway
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'logs' ? 'sp-btn-primary' : 'sp-btn-secondary'}
+              onClick={() => setActiveTab('logs')}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            >
+              <Activity size={15} />
+              <span>Log Eksekusi AI</span>
+            </button>
+            {activeTab === 'gateways' && (
+              <button
+                type="button"
+                className="sp-btn-primary"
+                onClick={openCreateModal}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
+              >
+                <Plus size={16} />
+                <span>Tambah AI Gateway</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {activeTab === 'logs' ? (
+          <>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+                gap: 14,
+              }}
+            >
+              <div className="survey-card-surface" style={{ padding: 16 }}>
+                <Text size="sm" color="secondary">
+                  Total Panggilan LLM
+                </Text>
+                <Text size="xl" weight="bold">
+                  {logsData?.summary.total_calls ?? 0}
+                </Text>
+              </div>
+              <div className="survey-card-surface" style={{ padding: 16 }}>
+                <Text size="sm" color="secondary">
+                  Sukses / Error
+                </Text>
+                <Text size="xl" weight="bold">
+                  {logsData?.summary.success_calls ?? 0}{' '}
+                  <span style={{ fontSize: 14, color: '#dc2626', fontWeight: 500 }}>
+                    / {logsData?.summary.error_calls ?? 0}
+                  </span>
+                </Text>
+              </div>
+              <div className="survey-card-surface" style={{ padding: 16 }}>
+                <Text size="sm" color="secondary">
+                  Total Token (In / Out)
+                </Text>
+                <Text size="xl" weight="bold">
+                  {(logsData?.summary.total_prompt_tokens ?? 0).toLocaleString()} /{' '}
+                  {(logsData?.summary.total_completion_tokens ?? 0).toLocaleString()}
+                </Text>
+              </div>
+              <div className="survey-card-surface" style={{ padding: 16 }}>
+                <Text size="sm" color="secondary">
+                  Rata-rata Latensi
+                </Text>
+                <Text size="xl" weight="bold">
+                  {logsData?.summary.avg_latency_ms ?? 0} ms
+                </Text>
+              </div>
+            </div>
+
+            <div
+              className="survey-card-surface"
+              style={{
+                padding: 14,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', gap: 8 }}>
+                {(['all', 'success', 'error'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    className={logStatusFilter === st ? 'sp-btn-primary' : 'sp-btn-secondary'}
+                    onClick={() => setLogStatusFilter(st)}
+                  >
+                    {st === 'all' ? 'Semua' : st === 'success' ? 'Sukses' : 'Error'}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="sp-btn-secondary"
+                onClick={() => loadLogs(logStatusFilter)}
+                disabled={loadingLogs}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                <RefreshCw size={14} />
+                <span>{loadingLogs ? 'Memuat...' : 'Muat Ulang'}</span>
+              </button>
+            </div>
+
+            <div className="survey-card-surface" style={{ padding: 16, overflowX: 'auto' }}>
+              {!logsData || logsData.logs.length === 0 ? (
+                <div style={{ padding: 24, textAlign: 'center' }}>
+                  <Text color="secondary">Belum ada riwayat panggilan LLM yang tercatat.</Text>
+                </div>
+              ) : (
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13.5 }}>
+                  <thead>
+                    <tr style={{ borderBottom: '2px solid #e2e8f0', textAlign: 'left' }}>
+                      <th style={{ padding: '10px 8px' }}>Waktu</th>
+                      <th style={{ padding: '10px 8px' }}>Gateway & Model</th>
+                      <th style={{ padding: '10px 8px' }}>Tugas</th>
+                      <th style={{ padding: '10px 8px' }}>Token (In / Out)</th>
+                      <th style={{ padding: '10px 8px' }}>Latensi</th>
+                      <th style={{ padding: '10px 8px' }}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {logsData.logs.map((log) => (
+                      <tr key={log.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: '10px 8px', whiteSpace: 'nowrap', color: '#64748b' }}>
+                          {log.created_at ? new Date(log.created_at).toLocaleString('id-ID') : '-'}
+                        </td>
+                        <td style={{ padding: '10px 8px' }}>
+                          <div style={{ fontWeight: 600 }}>{log.gateway_name || '-'}</div>
+                          <div style={{ fontSize: 12, color: '#64748b' }}>
+                            <code>{log.model_id}</code>
+                          </div>
+                        </td>
+                        <td style={{ padding: '10px 8px' }}>
+                          <span className="sp-badge-muted">{log.task_type}</span>
+                        </td>
+                        <td style={{ padding: '10px 8px' }}>
+                          {log.prompt_tokens} / {log.completion_tokens}
+                        </td>
+                        <td style={{ padding: '10px 8px' }}>{log.latency_ms} ms</td>
+                        <td style={{ padding: '10px 8px' }}>
+                          {log.status === 'success' ? (
+                            <span style={{ color: '#166534', fontWeight: 700 }}>Sukses</span>
+                          ) : (
+                            <div>
+                              <span style={{ color: '#dc2626', fontWeight: 700 }}>Error</span>
+                              {log.error_message && (
+                                <div style={{ fontSize: 12, color: '#991b1b', maxWidth: 280 }}>
+                                  {log.error_message}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
 
         {/* Gateway List */}
         {loading ? (
@@ -445,6 +659,8 @@ export function AiGatewayPage() {
               </div>
             ))}
           </div>
+        )}
+          </>
         )}
 
         {/* Modal Create / Edit */}

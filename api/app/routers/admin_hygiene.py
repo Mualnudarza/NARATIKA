@@ -11,6 +11,7 @@ from app.config import settings
 from app.db.database import get_db
 from app.services.auth import require_roles
 from app.services.demo_seeder import clean_survey_data, seed_demo_respondents
+from app.services.llm_coder import CODEBOOK_VERSION, PROMPT_VERSION
 
 router = APIRouter(prefix="/api/v1/admin/hygiene", tags=["admin-hygiene"])
 
@@ -29,14 +30,27 @@ def hygiene_summary(db: Session = Depends(get_db)):
                    r.is_survey_active,
                    COUNT(resp.id) AS total_count,
                    COUNT(resp.id) FILTER (WHERE resp.is_valid_hygiene = TRUE) AS valid_count,
-                   COUNT(resp.id) FILTER (WHERE resp.is_valid_hygiene = FALSE) AS flagged_count
+                   COUNT(resp.id) FILTER (WHERE resp.is_valid_hygiene = FALSE) AS flagged_count,
+                   COUNT(resp.id) FILTER (
+                       WHERE resp.is_valid_hygiene = TRUE
+                         AND (
+                             SELECT COUNT(*)
+                             FROM survey_responses sr
+                             JOIN llm_codings lc
+                               ON lc.survey_response_id = sr.id
+                              AND lc.codebook_version = :cb_ver
+                              AND lc.prompt_version = :pr_ver
+                             WHERE sr.respondent_id = resp.id
+                         ) >= 8
+                   ) AS translated_count
             FROM regions r
             LEFT JOIN respondents resp ON resp.region_id = r.id
             WHERE r.deleted_at IS NULL
             GROUP BY r.id
             ORDER BY r.code
             """
-        )
+        ),
+        {"cb_ver": CODEBOOK_VERSION, "pr_ver": PROMPT_VERSION},
     ).mappings().all()
 
     regions_data = [
@@ -51,7 +65,7 @@ def hygiene_summary(db: Session = Depends(get_db)):
             "total_count": row["total_count"],
             "valid_count": row["valid_count"],
             "flagged_count": row["flagged_count"],
-            "translated_count": 0,
+            "translated_count": row["translated_count"],
         }
         for row in rows
     ]
@@ -96,7 +110,7 @@ def list_respondents(
     db: Session = Depends(get_db),
 ):
     conditions = ["1=1"]
-    params: dict = {}
+    params: dict = {"cb_ver": CODEBOOK_VERSION, "pr_ver": PROMPT_VERSION}
 
     if region_id and region_id != "all":
         conditions.append("resp.region_id = :rid")
@@ -115,7 +129,26 @@ def list_respondents(
                    resp.mobility_preference, resp.info_channel, resp.duration_seconds,
                    resp.attention_check_passed, resp.domicile_verified,
                    resp.is_valid_hygiene, resp.hygiene_rejection_reason, resp.submitted_at,
-                   reg.code AS region_code, reg.name AS region_name
+                   reg.code AS region_code, reg.name AS region_name,
+                   (
+                       SELECT COUNT(*)
+                       FROM survey_responses sr
+                       JOIN llm_codings lc
+                         ON lc.survey_response_id = sr.id
+                        AND lc.codebook_version = :cb_ver
+                        AND lc.prompt_version = :pr_ver
+                       WHERE sr.respondent_id = resp.id
+                   ) AS coded_items_count,
+                   (
+                       SELECT COUNT(*)
+                       FROM survey_responses sr
+                       JOIN llm_codings lc
+                         ON lc.survey_response_id = sr.id
+                        AND lc.codebook_version = :cb_ver
+                        AND lc.prompt_version = :pr_ver
+                       WHERE sr.respondent_id = resp.id
+                         AND lc.status = 'NEEDS_MANUAL_REVIEW'
+                   ) AS manual_review_count
             FROM respondents resp
             JOIN regions reg ON reg.id = resp.region_id
             WHERE {where_sql}
@@ -142,6 +175,13 @@ def list_respondents(
             "is_valid_hygiene": r["is_valid_hygiene"],
             "hygiene_rejection_reason": r["hygiene_rejection_reason"],
             "submitted_at": r["submitted_at"].isoformat() if r["submitted_at"] else None,
+            "coded_items_count": r["coded_items_count"],
+            "manual_review_count": r["manual_review_count"],
+            "translation_status": (
+                "BELUM"
+                if r["coded_items_count"] == 0
+                else ("PERLU_TINJAUAN" if r["manual_review_count"] > 0 else ("SELESAI" if r["coded_items_count"] >= 8 else "SEBAGIAN"))
+            ),
         }
         for r in rows
     ]
@@ -237,7 +277,7 @@ def export_clean_corpus_csv(
     region_id: str | None = Query(default=None), db: Session = Depends(get_db)
 ):
     conditions = ["resp.is_valid_hygiene = TRUE"]
-    params: dict = {}
+    params: dict = {"cb_ver": CODEBOOK_VERSION, "pr_ver": PROMPT_VERSION}
     if region_id and region_id != "all":
         conditions.append("resp.region_id = :rid")
         params["rid"] = region_id

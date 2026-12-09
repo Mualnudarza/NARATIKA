@@ -6,8 +6,10 @@ import { DashboardPage } from './pages/DashboardPage';
 import { LoginPage } from './pages/LoginPage';
 import { SurveyPage } from './pages/SurveyPage';
 import { AiGatewayPage } from './pages/admin/AiGatewayPage';
+import { AuditHitlPage } from './pages/admin/AuditHitlPage';
 import { FormsManagerPage } from './pages/admin/FormsManagerPage';
 import { HygienePage } from './pages/admin/HygienePage';
+import { MarketInsightPage } from './pages/admin/MarketInsightPage';
 
 function ProtectedRoute({
   children,
@@ -65,6 +67,29 @@ export default function App() {
             element={
               <ProtectedRoute allowedRoles={['researcher_admin']}>
                 <AiGatewayPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/audit"
+            element={
+              <ProtectedRoute allowedRoles={['researcher_admin', 'hitl_auditor']}>
+                <AuditHitlPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/insights"
+            element={
+              <ProtectedRoute
+                allowedRoles={[
+                  'researcher_admin',
+                  'hitl_auditor',
+                  'strategic_evaluator',
+                  'executive_approver',
+                ]}
+              >
+                <MarketInsightPage />
               </ProtectedRoute>
             }
           />
